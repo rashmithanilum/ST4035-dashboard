@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Binary Logistic Regression Dashboard</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-8 border-b pb-4">
+            <h1 class="text-3xl font-bold text-blue-900">Binary Logistic Regression Dashboard</h1>
+            <p class="text-gray-600">ST 4035 - Data Science</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            
+            <div class="lg:col-span-1 bg-white p-6 rounded-lg shadow-md border">
+                <h2 class="text-xl font-semibold mb-6 border-b pb-2">Controls</h2>
+
+                <div class="mb-6">
+                    <label class="block font-medium mb-1">Sample Size (n): <span id="n-display" class="font-bold text-blue-600">750</span></label>
+                    <input type="range" id="n-slider" min="100" max="2000" step="50" value="750" class="w-full cursor-pointer">
+                </div>
+
+                <div class="mb-6">
+                    <label class="block font-medium mb-1">Minority Class (%): <span id="imb-display" class="font-bold text-blue-600">20%</span></label>
+                    <input type="range" id="imb-slider" min="5" max="50" step="5" value="20" class="w-full cursor-pointer">
+                </div>
+
+                <div class="mb-6">
+                    <label class="block font-medium mb-2">Balancing Method</label>
+                    <div class="space-y-2 text-sm">
+                        <label class="flex items-center"><input type="radio" name="balance" value="none" checked class="mr-2"> None (Imbalanced)</label>
+                        <label class="flex items-center"><input type="radio" name="balance" value="oversample" class="mr-2"> Oversampling</label>
+                        <label class="flex items-center"><input type="radio" name="balance" value="undersample" class="mr-2"> Undersampling</label>
+                        <label class="flex items-center"><input type="radio" name="balance" value="smote" class="mr-2"> SMOTE</label>
+                    </div>
+                </div>
+
+                <div class="mb-6">
+                    <label class="block font-medium mb-2">Link Function</label>
+                    <div class="space-y-2 text-sm">
+                        <label class="flex items-center"><input type="radio" name="link" value="logit" checked class="mr-2"> Logit</label>
+                        <label class="flex items-center"><input type="radio" name="link" value="probit" class="mr-2"> Probit</label>
+                        <label class="flex items-center"><input type="radio" name="link" value="cloglog" class="mr-2"> Complementary log-log</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-3 space-y-6">
+                
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div class="bg-white p-4 rounded-lg shadow border text-center">
+                        <p class="text-sm text-gray-500">Total Samples</p>
+                        <p id="metric-total" class="text-2xl font-bold text-slate-800">-</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-lg shadow border text-center">
+                        <p class="text-sm text-gray-500">Class 1 (Minority)</p>
+                        <p id="metric-class1" class="text-2xl font-bold text-indigo-600">-</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-lg shadow border text-center">
+                        <p class="text-sm text-gray-500">Class 0 (Majority)</p>
+                        <p id="metric-class0" class="text-2xl font-bold text-teal-600">-</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-lg shadow border text-center">
+                        <p class="text-sm text-gray-500">Imbalance Ratio</p>
+                        <p id="metric-ratio" class="text-2xl font-bold text-rose-600">-</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div id="chart-distribution" class="bg-white p-2 rounded-lg shadow border h-80"></div>
+                    <div id="chart-link-functions" class="bg-white p-2 rounded-lg shadow border h-80"></div>
+                    <div id="chart-roc" class="bg-white p-2 rounded-lg shadow border h-80"></div>
+                    <div id="chart-confusion" class="bg-white p-2 rounded-lg shadow border h-80"></div>
+                </div>
+
+                <div class="bg-blue-50 p-4 rounded-lg shadow border border-blue-100 flex flex-wrap gap-4 justify-between text-sm">
+                    <p><strong>AUC:</strong> <span id="foot-auc">-</span></p>
+                    <p><strong>Accuracy:</strong> <span id="foot-acc">-</span></p>
+                    <p><strong>Sensitivity:</strong> <span id="foot-sens">-</span></p>
+                    <p><strong>Specificity:</strong> <span id="foot-spec">-</span></p>
+                    <p><strong>Active Link:</strong> <span id="foot-link">-</span></p>
+                    <p><strong>Active Balancing:</strong> <span id="foot-balance">-</span></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. THE MATHEMATICAL TRANSLATORS (Link Functions)
+        // ==========================================
+        
+        const linkLogit = (eta) => 1 / (1 + Math.exp(-eta));
+
+        const linkProbit = (eta) => {
+            let x = eta / Math.sqrt(2);
+            let t = 1 / (1 + 0.3275911 * Math.abs(x));
+            let erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+            let sign = (x < 0) ? -1 : 1;
+            return 0.5 * (1 + sign * erf);
+        };
+
+        const linkCloglog = (eta) => 1 - Math.exp(-Math.exp(eta));
+
+        const getProbability = (eta, linkType) => {
+            if (linkType === 'logit') return linkLogit(eta);
+            if (linkType === 'probit') return linkProbit(eta);
+            if (linkType === 'cloglog') return linkCloglog(eta);
+        };
+
+        // ==========================================
+        // 2. CONNECTING TO THE DASHBOARD CONTROLS
+        // ==========================================
+        
+        const nSlider = document.getElementById('n-slider');
+        const nDisplay = document.getElementById('n-display');
+        const imbSlider = document.getElementById('imb-slider');
+        const imbDisplay = document.getElementById('imb-display');
+        
+        const balanceRadios = document.getElementsByName('balance');
+        const linkRadios = document.getElementsByName('link');
+
+        let state = {
+            n: parseInt(nSlider.value),
+            imbRatio: parseInt(imbSlider.value) / 100, 
+            balanceMethod: 'none',
+            linkFunction: 'logit'
+        };
+
+        // ==========================================
+        // 3. EVENT LISTENERS (Making the controls "Live")
+        // ==========================================
+
+        nSlider.addEventListener('input', (e) => {
+            state.n = parseInt(e.target.value);
+            nDisplay.innerText = state.n;      
+            runSimulation();                
+        });
+
+        imbSlider.addEventListener('input', (e) => {
+            state.imbRatio = parseInt(e.target.value) / 100;
+            imbDisplay.innerText = e.target.value + '%';
+            runSimulation(); 
+        });
+
+        balanceRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                state.balanceMethod = e.target.value;
+                runSimulation();
+            });
+        });
+
+        linkRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                state.linkFunction = e.target.value;
+                runSimulation();
+            });
+        });
+
+        // ==========================================
+        // 4. THE SIMULATION ENGINE
+        // ==========================================
+
+        const randomNormal = (mean, stdDev) => {
+            let u1 = Math.random(), u2 = Math.random();
+            let z0 = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+            return z0 * stdDev + mean;
+        };
+
+        function runSimulation() {
+            let data = [];
+            let n1 = Math.round(state.n * state.imbRatio); 
+            let n0 = state.n - n1;                         
+
+            for(let i = 0; i < n0; i++) {
+                data.push({ y: 0, eta: randomNormal(-1, 1.5) }); 
+            }
+            for(let i = 0; i < n1; i++) {
+                data.push({ y: 1, eta: randomNormal(1, 1.5) });
+            }
+
+            let balancedData = [...data]; 
+            
+            if (state.balanceMethod === 'oversample') {
+                let class1Data = data.filter(d => d.y === 1);
+                while(balancedData.filter(d => d.y === 1).length < n0) {
+                    let randomIdx = Math.floor(Math.random() * class1Data.length);
+                    balancedData.push({...class1Data[randomIdx]});
+                }
+            } 
+            else if (state.balanceMethod === 'undersample') {
+                let class0Data = data.filter(d => d.y === 0).sort(() => 0.5 - Math.random());
+                let class1Data = data.filter(d => d.y === 1);
+                balancedData = [...class1Data, ...class0Data.slice(0, n1)];
+            }
+            else if (state.balanceMethod === 'smote') {
+                let class1Data = data.filter(d => d.y === 1);
+                let targetCount = Math.round(n0 * 0.85); 
+                let currentCount = n1;
+                
+                while(currentCount < targetCount) {
+                    let p1 = class1Data[Math.floor(Math.random() * class1Data.length)];
+                    let p2 = class1Data[Math.floor(Math.random() * class1Data.length)];
+                    
+                    let gap = Math.random();
+                    let newEta = p1.eta + gap * (p2.eta - p1.eta);
+                    newEta += (Math.random() - 0.5) * 0.1; 
+                    
+                    balancedData.push({ y: 1, eta: newEta });
+                    currentCount++;
+                }
+            }
+
+            balancedData.forEach(pt => {
+                pt.prob = getProbability(pt.eta, state.linkFunction);
+                pt.pred = pt.prob >= 0.5 ? 1 : 0; 
+            });
+
+            let finalN1 = balancedData.filter(d => d.y === 1).length;
+            let finalN0 = balancedData.filter(d => d.y === 0).length;
+            
+            document.getElementById('metric-total').innerText = balancedData.length;
+            document.getElementById('metric-class1').innerText = finalN1;
+            document.getElementById('metric-class0').innerText = finalN0;
+            
+            let ratio = (finalN0 / finalN1).toFixed(1);
+            document.getElementById('metric-ratio').innerText = `1 : ${ratio}`;
+
+            drawCharts(data, balancedData);
+        }
+
+        // ==========================================
+        // 5. THE VISUALIZATION ENGINE (Plotly.js)
+        // ==========================================
+
+        function drawCharts(originalData, balancedData) {
+            
+            let TP = balancedData.filter(d => d.y === 1 && d.pred === 1).length;
+            let FN = balancedData.filter(d => d.y === 1 && d.pred === 0).length;
+            let TN = balancedData.filter(d => d.y === 0 && d.pred === 0).length;
+            let FP = balancedData.filter(d => d.y === 0 && d.pred === 1).length;
+
+            let P = TP + FN; 
+            let N = TN + FP; 
+
+            let TPR = P > 0 ? TP / P : 0; 
+            let FNR = P > 0 ? FN / P : 0;
+            let TNR = N > 0 ? TN / N : 0; 
+            let FPR = N > 0 ? FP / N : 0;
+
+            let accuracy = (TP + TN) / (P + N);
+
+            let sortedData = [...balancedData].sort((a, b) => b.prob - a.prob);
+            let rocPoints = [{fpr: 0, tpr: 0}];
+            let currentTP = 0, currentFP = 0;
+            let auc = 0;
+
+            for (let i = 0; i < sortedData.length; i++) {
+                if (sortedData[i].y === 1) currentTP++;
+                else currentFP++;
+                rocPoints.push({ fpr: currentFP / N, tpr: currentTP / P });
+            }
+            
+            for (let i = 1; i < rocPoints.length; i++) {
+                auc += 0.5 * (rocPoints[i].fpr - rocPoints[i-1].fpr) * (rocPoints[i].tpr + rocPoints[i-1].tpr);
+            }
+
+            let origClass0 = originalData.filter(d => d.y === 0).length;
+            let origClass1 = originalData.filter(d => d.y === 1).length;
+            let balClass0 = balancedData.filter(d => d.y === 0).length;
+            let balClass1 = balancedData.filter(d => d.y === 1).length;
+
+            let traceOrig = {
+                x: ['Original', 'Balanced'],
+                y: [origClass0, balClass0],
+                name: 'Class 0 (Majority)',
+                type: 'bar',
+                marker: { color: '#0d9488' } 
+            };
+            let traceBal = {
+                x: ['Original', 'Balanced'],
+                y: [origClass1, balClass1],
+                name: 'Class 1 (Minority)',
+                type: 'bar',
+                marker: { color: '#4f46e5' } 
+            };
+            
+            Plotly.newPlot('chart-distribution', [traceOrig, traceBal], {
+                title: 'Class Distribution',
+                barmode: 'group',
+                margin: { t: 40, l: 40, r: 20, b: 40 }
+            });
+
+            let etaValues = [];
+            let logitVals = [], probitVals = [], cloglogVals = [];
+            
+            for (let e = -4; e <= 4; e += 0.1) {
+                etaValues.push(e);
+                logitVals.push(linkLogit(e));
+                probitVals.push(linkProbit(e));
+                cloglogVals.push(linkCloglog(e));
+            }
+
+            let traceLogit = { x: etaValues, y: logitVals, name: 'Logit', 
+                line: { color: '#2563eb', dash: state.linkFunction === 'logit' ? 'solid' : 'dash', width: state.linkFunction === 'logit' ? 4 : 2 }};
+            let traceProbit = { x: etaValues, y: probitVals, name: 'Probit', 
+                line: { color: '#ea580c', dash: state.linkFunction === 'probit' ? 'solid' : 'dot', width: state.linkFunction === 'probit' ? 4 : 2 }};
+            let traceCloglog = { x: etaValues, y: cloglogVals, name: 'Clog-log', 
+                line: { color: '#16a34a', dash: state.linkFunction === 'cloglog' ? 'solid' : 'dashdot', width: state.linkFunction === 'cloglog' ? 4 : 2 }};
+
+            Plotly.newPlot('chart-link-functions', [traceLogit, traceProbit, traceCloglog], {
+                title: 'Fitted Probability Curves',
+                xaxis: { title: 'Linear Predictor (eta)' },
+                yaxis: { title: 'P(Y=1 | eta)', range: [0, 1.05] },
+                margin: { t: 40, l: 40, r: 20, b: 40 }
+            });
+
+            let traceROC = {
+                x: rocPoints.map(p => p.fpr),
+                y: rocPoints.map(p => p.tpr),
+                name: 'ROC Curve',
+                type: 'scatter',
+                mode: 'lines',
+                line: { color: '#e11d48', width: 3 }
+            };
+            let traceDiagonal = {
+                x: [0, 1], y: [0, 1],
+                name: 'Random Classifier',
+                mode: 'lines',
+                line: { color: 'gray', dash: 'dash' }
+            };
+
+            Plotly.newPlot('chart-roc', [traceROC, traceDiagonal], {
+                title: `ROC Curve (AUC: ${auc.toFixed(3)})`,
+                xaxis: { title: '1 - Specificity (FPR)', range: [0, 1] },
+                yaxis: { title: 'Sensitivity (TPR)', range: [0, 1.05] },
+                showlegend: false,
+                margin: { t: 40, l: 40, r: 20, b: 40 }
+            });
+
+            let zValues = [
+                [TNR, FPR], 
+                [FNR, TPR]  
+            ];
+
+            let traceCM = {
+                z: zValues,
+                x: ['Predicted 0', 'Predicted 1'],
+                y: ['Actual 0', 'Actual 1'],
+                type: 'heatmap',
+                colorscale: 'Blues',
+                zmin: 0, zmax: 1,
+                showscale: false
+            };
+
+            Plotly.newPlot('chart-confusion', [traceCM], {
+                title: 'Normalized Confusion Matrix',
+                margin: { t: 40, l: 60, r: 20, b: 40 },
+                annotations: [
+                    {x: 'Predicted 0', y: 'Actual 0', text: `TNR<br>${TNR.toFixed(2)}`, showarrow: false, font: {color: TNR > 0.5 ? 'white' : 'black'}},
+                    {x: 'Predicted 1', y: 'Actual 0', text: `FPR<br>${FPR.toFixed(2)}`, showarrow: false, font: {color: FPR > 0.5 ? 'white' : 'black'}},
+                    {x: 'Predicted 0', y: 'Actual 1', text: `FNR<br>${FNR.toFixed(2)}`, showarrow: false, font: {color: FNR > 0.5 ? 'white' : 'black'}},
+                    {x: 'Predicted 1', y: 'Actual 1', text: `TPR<br>${TPR.toFixed(2)}`, showarrow: false, font: {color: TPR > 0.5 ? 'white' : 'black'}}
+                ]
+            });
+
+            document.getElementById('foot-auc').innerText = auc.toFixed(3);
+            document.getElementById('foot-acc').innerText = (accuracy * 100).toFixed(1) + '%';
+            document.getElementById('foot-sens').innerText = TPR.toFixed(3);
+            document.getElementById('foot-spec').innerText = TNR.toFixed(3);
+            document.getElementById('foot-link').innerText = state.linkFunction.toUpperCase();
+            document.getElementById('foot-balance').innerText = state.balanceMethod.toUpperCase();
+        }
+
+        runSimulation();
+
+    </script>
+</body>
+</html>
